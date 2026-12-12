@@ -1,0 +1,54 @@
+# Aduce vocile generate în ElevenLabs, fără descărcări manuale.
+# Fișierul pleacă de aici numai criptat, într-o ramură temporară care se șterge imediat după preluare.
+# Linkul ElevenLabs e ascuns în jurnale.
+name: Voci din ElevenLabs
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Linkul fișierului de la ElevenLabs
+        required: true
+      nume:
+        description: Numele fișierului (litere, cifre, - și _)
+        required: true
+      cheie:
+        description: Cheia publică RSA (PEM codat base64) cu care se criptează fișierul
+        required: true
+permissions:
+  contents: write
+concurrency: voci
+jobs:
+  preia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Preia vocile și le criptează
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL=$(jq -r '.inputs.url' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$URL"
+          case "$URL" in
+            https://elevenlabsusercontent.com/*) ;;
+            *) echo "Accept doar linkuri de la ElevenLabs."; exit 1 ;;
+          esac
+          NUME=$(jq -r '.inputs.nume' "$GITHUB_EVENT_PATH" | tr -cd 'A-Za-z0-9_-' | cut -c1-60)
+          [ -n "$NUME" ] || { echo "Lipsește numele."; exit 1; }
+          jq -r '.inputs.cheie' "$GITHUB_EVENT_PATH" | base64 -d > cheie.pem
+          mkdir out
+          curl -fsSL --retry 3 -o voci.bin "$URL"
+          openssl rand -hex 32 > k.txt
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in voci.bin -out "out/$NUME.enc" -pass file:k.txt
+          openssl pkeyutl -encrypt -pubin -inkey cheie.pem -pkeyopt rsa_padding_mode:oaep -in k.txt -out "out/$NUME.key"
+          rm -f voci.bin k.txt
+          BR="voci-$NUME-$GITHUB_RUN_ID"
+          cd out
+          git init -q
+          git config user.name "voci-bot"
+          git config user.email "voci-bot@users.noreply.github.com"
+          git checkout -q --orphan "$BR"
+          git add .
+          git commit -qm "voci $NUME (criptat, temporar)"
+          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$BR"
+          echo "Gata: ramura $BR"
