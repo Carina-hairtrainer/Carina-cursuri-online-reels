@@ -1,6 +1,7 @@
 # Aduce vocile generate în ElevenLabs, fără descărcări manuale.
 # Fișierul pleacă de aici numai criptat, într-o ramură temporară care se șterge singură după 3 minute.
 # Linkul ElevenLabs e ascuns în jurnale. Pornit fără link, workflow-ul doar face curățenie.
+# Curățenia șterge și ramurile lot-… cu clipurile urcate pentru Metricool (Metricool își face propria copie la programare).
 name: Voci din ElevenLabs
 on:
   workflow_dispatch:
@@ -56,11 +57,13 @@ jobs:
           git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$BR"
           echo "Gata: ramura $BR. Se șterge singură în 3 minute."
           sleep 180
-      - name: Șterge ramurile temporare cu voci
+      - name: Șterge ramurile temporare (voci și clipuri pentru Metricool)
         if: always()
         run: |
           set -euo pipefail
-          for ref in $(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/voci-" --jq '.[].ref'); do
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/$ref" > /dev/null
-            echo "Șters: ${ref#refs/heads/}"
+          for prefix in voci- lot-; do
+            for ref in $(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$prefix" --jq '.[].ref'); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/$ref" > /dev/null
+              echo "Șters: ${ref#refs/heads/}"
+            done
           done
